@@ -10,7 +10,7 @@ import { I, B, SC, SUP, LNUM, WIDE } from './faces.js';
 import { closeUp, gatherNotes, noEnd, noSmallPrint, oldPages, slanted, underscored } from './gather.js';
 import { isMarkdown, readMd } from './md.js';
 import { SPEAKS, asPlay, capitals, fromRows, markSpeakers } from './plays.js';
-import { counted, fromReferences } from './prose.js';
+import { counted, fromReferences, isNotes } from './prose.js';
 export { decodeText, noText } from './letterset.js';
 
 const WORDS = {
@@ -251,6 +251,7 @@ function gutenberg(s, story) {
   const start = s.search(/^\*\*\* ?START OF (?:THE|THIS) PROJECT GUTENBERG.*$/im);
   if (start >= 0) {
     const head = s.slice(0, start);
+    story.gutenberg = true;
     const get = (k) => (head.match(new RegExp(`^${k}:[ \\t]*(.+(?:\\n[ \\t]+\\S.*)*)`, 'im')) || [])[1]?.replace(/\s+/g, ' ').trim();
     story.title = quoted(get('Title') || '');
     story.said = get('Language') || '';
@@ -266,6 +267,7 @@ function gutenberg(s, story) {
   // (a file of the nineties: “*******The Project Gutenberg Etext of Euthyphro, by Plato*******”, and pages of small print)
   const old = start < 0 && s.slice(0, 1500).match(/^[\s*]*(?:The |This is the )?Project Gutenberg(?:['’]s)? E-?(?:text|book) (?:of |, )?(.+?)(?:,? by (.+?))?[\s*.]*$/im);
   if (old) {
+    story.gutenberg = true;
     story.title = quoted(old[1].replace(/^["“]|["”]$/g, '').trim());
     story.author = (old[2] || '').trim();
     const small = [...s.slice(0, 40000).matchAll(/^.*(?:\*END ?\*? ?THE SMALL PRINT|END THE SMALL PRINT).*$/gim)].pop();
@@ -350,7 +352,9 @@ function byReference(lines, story) {
   const list = lines.map((l) => l.match(/^([^\t]{1,32})\t+(.*)$/) || [l, '', l]).map(([, ref, t]) => ({ ref: ref.trim(), t: t.trim() })).filter((r) => r.t || r.ref);
   const lens = list.map((r) => r.t.length).sort((a, b) => a - b);
   // (what is said of itself isn't always so: scholia to a comedy are no verse)
-  const verse = lens[Math.floor(lens.length * 0.9)] < 75 || (!!story.inVerse && lens[lens.length >> 1] < 110);
+  // (no poem has a word cut in two at the end of every fifth line)
+  const cut = list.filter((r) => /\p{L}\p{M}*[-‐]$/u.test(r.t)).length / list.length;
+  const verse = !isNotes(story) && cut < 0.15 && (lens[Math.floor(lens.length * 0.9)] < 75 || (!!story.inVerse && lens[lens.length >> 1] < 110));
   return (verse ? fromRows : fromReferences)(list, inline, story);
 }
 
